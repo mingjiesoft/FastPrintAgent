@@ -1,9 +1,9 @@
 {
-  "printApi": "show-report",
-  "printTaskId": "1234567",
-  "responseTopic": "print/receive/1234",
-  "printTemp": "差旅费报销单",
-  "printer": "针式打印机",
+  "command":"print-report",
+  "printTaskId":"1234567890",
+  "responseTopic":"print/receive/1234",
+  "reportTemplate": "差旅费报销单",
+  "printer": "Generic / Text Only",
   "printCn": 1,
   "exportFileName": "D:\\PDF\\差旅费报销单_202606150969000729128.pdf",
   "printData": {

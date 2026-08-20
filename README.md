@@ -4,6 +4,8 @@
 
 **HTTP同步 + MQTT异步双协议打印中间件，完美适配本地内网 + 云端云服务 + 物联网分布式全场景**
 
+> **当前版本：V2.0**
+
 ---
 
 ## 一、项目简介
@@ -87,6 +89,14 @@ FastPrintAgent 是一款轻量、高性能的企业级分布式打印中间件�
 - **模板工具**：一键唤起报表设计器，自动绑定测试数据，快速完成打印模板开发
 - **日志工具**：全量留存HTTP、MQTT全部打印请求日志，双击日志可一键回填请求参数，快速复现线上问题
 
+### 5.6 多打印机独立线程队列
+
+针对分布式多打印机场景，内置 `TPrintQueueManager` / `TAgentPrintManager` 调度引擎：每台打印机分配独立工作线程与专属任务队列（单打印机任务上限 50，自动排队互不阻塞），避免单台卡纸、缺纸、慢打影响其它打印机；PDF 导出由独立的 `ExportManager` 队列处理，导出任务不占用打印线程，打印与导出并发互不影响。
+
+### 5.7 模板集中分发
+
+模板由中心服务（Hub）统一管理与版本控制，服务端通过 `TemplateUpdate` 广播通知变更，客户端收到后执行防抖 + 增量拉取（仅下载发生变化的模板）+ 原子替换落盘，无需人工拷贝。模板在 `PrintTemplate`（正式）/ `PrintTemplateModifying`（编辑中）/ `PrintTemplateHistory`（历史版本）三目录中分层管理，发布即生效、编辑不中断在线打印，支持多网点模板一键统一下发。
+
 ---
 
 ## 六、快速开始
@@ -109,9 +119,11 @@ FastPrintAgent 是一款轻量、高性能的企业级分布式打印中间件�
 
 ```json
 {
-  "printApi":"print-report",
-  "printTaskId":"123456789",
-  "printTemp": "SalesOrder",
+  "command": "print-report",
+  "requester": "ERP-System",
+  "printTaskId": "123456789",
+  "reportTemplate": "SalesOrder",
+  "exportFileName": "D:\\PDF\\202608151159000_SalesOrder.pdf",
   "printer": "",
   "printCn": 1,
   "printData": {
@@ -126,18 +138,20 @@ FastPrintAgent 是一款轻量、高性能的企业级分布式打印中间件�
 }
 ```
 
-### 6.3 MQTT 调用规范（新增，含3个专属参数）
+### 6.3 MQTT 调用规范（含 1 个专属参数）
 
-通过MQTT主题下发完整JSON请求报文，新增三个专属业务参数，支持自定义操作类型、唯一任务编号、异步回执主题，实现打印任务全流程异步闭环回调。
+通过 MQTT 主题下发完整 JSON 请求报文，在服务端与客户端共用同一套请求体的基础上，新增一个专属业务参数 `responseTopic`，实现打印任务全流程异步闭环回调（下发任务 → 执行 → 结果异步回发到你指定的主题）。
 
 #### 6.3.1 MQTT完整请求示例
 
 ```json
 {
-  "printApi": "print-report",
+  "command": "print-report",
+  "requester": "ERP-System",
   "printTaskId": "123456789",
   "responseTopic": "print/receive/1234",
-  "printTemp": "SalesOrder",
+  "reportTemplate": "SalesOrder",
+  "exportFileName": "D:\\PDF\\202608151159000_SalesOrder.pdf",
   "printer": "",
   "printCn": 1,
   "printData": {
@@ -157,8 +171,10 @@ FastPrintAgent 是一款轻量、高性能的企业级分布式打印中间件�
 ```json
 {
   "printTaskId": "123456789",
-  "state": "success",
-  "code": 200
+  "timestamp_ms": 1787210533798,
+  "code": 0,
+  "printer": "aGeneric / Text Only",
+  "msg": "success"
 }
 ```
 
@@ -180,10 +196,11 @@ FastPrintAgent 是一款轻量、高性能的企业级分布式打印中间件�
 
 | 参数名 | 类型 | 必填 | 参数说明 |
 | --- | --- | --- | --- |
-| printApi | string | 是 | 对应接口执行能力：1.print-report(直接打印);2.show-report(打印预览);3.export-pdf(PDF导出) |
+| command | string | 是 | 对应接口执行能力：1.print-report(直接打印);2.show-report(打印预览);3.export-pdf(PDF导出) |
+| requester | string | 是 | 调用方系统标识（如 ERP-System），用于日志溯源与多系统区分 |
 | printTaskId | string | 是 | 业务端自定义唯一任务编号，用于匹配回执消息，实现打印任务溯源 |
-| printTemp | string | 是 | FastReport 模板文件名，存放于程序 PrintTemplate 目录，仅传文件名称，无需携带 `.frx` 后缀 |
-| printer | string | 是 | 目标打印机全称；调用优先级：指定打印机 > 程序默认打印机 > 系统默认打印机 |
+| reportTemplate | string | 是 | FastReport 模板文件名，存放于程序 PrintTemplate 目录，仅传文件名称，无需携带 `.fr3` 后缀 |
+| printer | string | 否 | 目标打印机全称，可空；留空时按优先级使用：程序默认打印机 > 系统默认打印机 |
 | printCn | int | 是 | 打印份数，默认值为1 |
 | exportFileName | string | 否 | 仅PDF导出接口生效，填写本地文件完整保存路径；<br>1. 仅适配 export-pdf 接口；<br>2. 需要保证目标目录拥有文件写入权限；<br>3. 调用示例：`"D:\\PDF\\test.pdf"`；<br>4. 为避免PDF中文乱码、文字空白、字体缺失问题，模板设计时所有中文文本控件，必须选用微软雅黑、宋体、黑体等系统兼容中文字体，禁止使用无中文适配的特殊字体 |
 | printData | object | 是 | 1. 业务打印核心数据集；<br>2. 字段后缀添加 `_base64image`，程序可自动识别并渲染Base64格式图片；<br>3. 支持中文键名，模板可视化设计时可读性更强；<br>4. printData节点下不支持二次嵌套对象（Object），可支持多层数组（Array）嵌套，具体规范可参考客户端内置JSON示例 |
@@ -201,8 +218,10 @@ FastPrintAgent 是一款轻量、高性能的企业级分布式打印中间件�
 ```json
 {
   "printTaskId": "123456789",
-  "state": "success",
-  "code": 200
+  "code": 0,
+  "msg": "ok",
+  "timestamp_ms": 1787210533798,
+  "printer": "aGeneric / Text Only"
 }
 ```
 
@@ -211,9 +230,9 @@ FastPrintAgent 是一款轻量、高性能的企业级分布式打印中间件�
 ```json
 {
   "printTaskId": "123456789",
-  "state": "error",
-  "code": 500,
-  "message": "缺少printer字段"
+  "code": -1,
+  "msg": "缺少printer字段",
+  "timestamp_ms": 1787210533798
 }
 ```
 
@@ -260,7 +279,7 @@ FastPrintAgent 是一款轻量、高性能的企业级分布式打印中间件�
 
 ## 十一、版本迭代规划
 
-- **当前版本V1.2**：正式新增MQTT异步通信协议，支持异步消息下发、自定义回执主题、任务ID全链路溯源，补齐云端及物联网远程打印能力
+- **当前版本 V2.0**：HTTP / MQTT 统一请求体、字段标准化（`command` / `reportTemplate` / `requester`）；新增多打印机独立线程队列调度（§5.6）；新增模板集中分发，Hub 广播 + 增量拉取 + 原子落盘（§5.7）；MQTT 异步回执闭环（responseTopic）；补齐云端及物联网远程打印能力
 
 ---
 
@@ -270,5 +289,4 @@ FastPrintAgent 是一款轻量、高性能的企业级分布式打印中间件�
 
 **倪杰 13506316883（微信同号）**
 
-Star支持本项目，后续持续更新优化双协议打印核心能力
 
