@@ -2,7 +2,7 @@
 
 **轻量级企业分布式打印中间件｜HTTP(S) 同步 + MQTT 异步双协议｜基于 FastReport 引擎｜零代码可视化模板设计**
 
-当前版本：**V2.0** ｜ 平台：Windows ｜ 接口文档：[`FastPrintAgent打印服务接口对接说明书.html`](./FastPrintAgent打印服务接口对接说明书.html)
+当前版本：**V2.0** ｜ 平台：Windows ｜ 接口文档：[`FastPrintAgent打印服务接口对接说明书.html`](https://mingjiesoft.github.io/FastPrintAgent/FastPrintAgent打印服务接口对接说明书.html)
 
 > 告别端口映射、内网穿透与打印任务丢失：一套 JSON、两种协议通道，覆盖本地内网、云端远程、工控物联网及多网点分布式打印全场景。
 
